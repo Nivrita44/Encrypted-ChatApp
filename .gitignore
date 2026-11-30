@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+
+# Private keys and identity data
+data/
+*.pem
+*.key
+
+# IDE
+.vscode/
+
+# Environment variables
+.env
