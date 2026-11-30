@@ -1,6 +1,6 @@
 
 from crypto.key_manager import setup_identity
-
+from crypto.fingerprint import display_fingerprint
 from getpass import getpass
 
 
@@ -15,11 +15,15 @@ def main():
 
     print("\nIdentity setup completed!")
 
-    print("Signing private key:", type(keys["signing_private"]).__name__)
-    print("Signing public key:", type(keys["signing_public"]).__name__)
+    print("\n========== IDENTITY INFORMATION ==========")
 
-    print("Encryption private key:", type(keys["encryption_private"]).__name__)
-    print("Encryption public key:", type(keys["encryption_public"]).__name__)
+    print("\nSigning Key:")
+    display_fingerprint(keys["signing_public"])
+
+    print("\nEncryption Key:")
+    display_fingerprint(keys["encryption_public"])
+
+    print("\n==========================================")
 
 
 if __name__ == "__main__":
