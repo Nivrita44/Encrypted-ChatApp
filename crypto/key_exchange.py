@@ -1,4 +1,5 @@
-
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
 import secrets
 import uuid
 
@@ -49,3 +50,38 @@ def generate_session_key(session):
     session["aes_key"] = generate_aes_key()
 
     return session["aes_key"]
+def encrypt_session_key(aes_key, peer_public_key):
+    """
+    Encrypt the AES session key using the peer's RSA public key.
+    """
+
+    encrypted_key = peer_public_key.encrypt(
+        aes_key,
+        padding.OAEP(
+            mgf=padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None
+        )
+    )
+
+    return encrypted_key
+
+
+def decrypt_session_key(encrypted_key, private_key):
+    """
+    Decrypt the received AES session key using the local RSA private key.
+    """
+
+    aes_key = private_key.decrypt(
+        encrypted_key,
+        padding.OAEP(
+            mgf=padding.MGF1(algorithm=hashes.SHA256()),
+            algorithm=hashes.SHA256(),
+            label=None
+        )
+    )
+
+    if len(aes_key) != 32:
+        raise ValueError("Invalid AES-256 session key length.")
+
+    return aes_key
