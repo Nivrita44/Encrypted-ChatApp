@@ -1,67 +1,71 @@
 
-from copy import deepcopy
+import argparse
+
 from getpass import getpass
 
 from crypto.key_manager import setup_identity
-from crypto.identity_exchange import (
-    create_public_bundle,
-    verify_public_bundle
-)
+from network.server import ChatServer
+from network.client import ChatClient
 
 
 def main():
 
-    print("CSE 722 - Encrypted Chat")
+    parser = argparse.ArgumentParser(
+        description="CSE 722 Encrypted Chat"
+    )
+
+    parser.add_argument(
+        "role",
+        choices=["alice", "bob"],
+        help="Choose Alice (server) or Bob (client)"
+    )
+
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Alice's IP address"
+    )
+
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=5000,
+        help="TCP port number"
+    )
+
+    args = parser.parse_args()
+
+    print("\nCSE 722 - Encrypted Chat")
     print("-----------------------")
 
+    print(f"Starting application as: {args.role.upper()}")
+
+    # Each client must have a separate identity directory
     password = getpass("Enter private key password: ")
 
-    # Load existing identity
-    keys = setup_identity("data", password)
+    identity_path = f"data/{args.role}"
+
+    setup_identity(identity_path, password)
 
     print("\nIdentity loaded successfully.")
 
-    # Create signed public-key bundle
-    print("\nCreating signed public-key bundle...")
+    if args.role == "alice":
 
-    bundle = create_public_bundle(
-        keys["signing_private"],
-        keys["signing_public"],
-        keys["encryption_public"]
-    )
+        chat_server = ChatServer(
+            host="127.0.0.1",
+            port=args.port
+        )
 
-    print("Public-key bundle created.")
+        chat_server.start()
 
-    # Verify the bundle
-    print("\nVerifying public-key bundle...")
+    else:
 
-    result = verify_public_bundle(bundle)
+        chat_client = ChatClient(
+            host=args.host,
+            port=args.port
+        )
 
-    print("Signature verification: SUCCESS")
-
-    print("\nReceived signing key fingerprint:")
-    print(result["fingerprint"])
-
-    print("\nPublic-key bundle verification completed.")
-
-    # Test whether tampering is detected
-    print("\nTesting bundle tampering...")
-
-    modified_bundle = deepcopy(bundle)
-
-    modified_bundle["payload"]["encryption_public_key"] = (
-        modified_bundle["payload"]["encryption_public_key"][:-4]
-        + "AAAA"
-    )
-
-    try:
-        verify_public_bundle(modified_bundle)
-        print("ERROR: Modified bundle was accepted.")
-
-    except ValueError:
-        print("SUCCESS: Modified bundle was rejected.")
-
-    print("\nAll tests completed.")
+        chat_client.start()
 
 
 if __name__ == "__main__":
