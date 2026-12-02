@@ -2,17 +2,20 @@
 import socket
 import threading
 
+from network.identity_protocol import perform_identity_exchange
 from network.protocol import send_message, receive_message
 
 
 class ChatClient:
 
-    def __init__(self, host, port=5000):
+    def __init__(self, identity_keys, host, port=5000):
 
+        self.identity_keys = identity_keys
         self.host = host
         self.port = port
         self.client_socket = None
         self.running = False
+        self.peer_identity = None
 
     def start(self):
 
@@ -22,7 +25,9 @@ class ChatClient:
             socket.SOCK_STREAM
         )
 
-        print(f"Connecting to Alice at {self.host}:{self.port}...")
+        print(
+            f"Connecting to Alice at {self.host}:{self.port}..."
+        )
 
         try:
 
@@ -33,7 +38,32 @@ class ChatClient:
 
             print("Successfully connected to Alice!")
 
+            # ==================================
+            # PHASE 5: PUBLIC KEY EXCHANGE
+            # ==================================
+
+            print("\nStarting identity verification...")
+
+            self.peer_identity = perform_identity_exchange(
+                self.client_socket,
+                "bob",
+                self.identity_keys
+            )
+
+            # Check verification result
+            if not self.peer_identity["verified"]:
+                raise ValueError("Alice's identity is not verified.")
+
+            print("\nAlice's identity verified successfully!")
+
+            # ==================================
+            # START CHAT ONLY AFTER VERIFICATION
+            # ==================================
+
             self.running = True
+
+            print("\nIdentity verification completed.")
+            print("Secure key establishment can now be initiated.")
 
             # Start receiving messages
             receiver = threading.Thread(
@@ -47,12 +77,17 @@ class ChatClient:
             self.send_messages()
 
         except ConnectionRefusedError:
-            print("Connection refused. Is Alice's server running?")
 
-        except OSError as error:
-            print(f"Network error: {error}")
+            print(
+                "Connection refused. Is Alice's server running?"
+            )
+
+        except (ValueError, ConnectionError, OSError) as error:
+
+            print(f"\nConnection or identity verification failed: {error}")
 
         finally:
+
             self.stop()
 
     def receive_messages(self):
@@ -60,17 +95,21 @@ class ChatClient:
         while self.running:
 
             try:
+
                 message = receive_message(self.client_socket)
 
                 if message.get("type") == "chat":
+
                     print(f"\nAlice: {message.get('text', '')}")
 
                 elif message.get("type") == "close":
+
                     print("\nAlice disconnected.")
                     self.running = False
                     break
 
                 else:
+
                     print("\nUnknown message received.")
 
             except (ConnectionError, OSError, ValueError) as error:
@@ -89,6 +128,7 @@ class ChatClient:
         while self.running:
 
             try:
+
                 text = input("Bob: ")
 
                 if not self.running:
@@ -98,10 +138,12 @@ class ChatClient:
                     continue
 
                 if text.lower() == "/quit":
+
                     send_message(
                         self.client_socket,
                         {"type": "close"}
                     )
+
                     self.running = False
                     break
 
@@ -114,6 +156,7 @@ class ChatClient:
                 )
 
             except (ConnectionError, OSError, ValueError):
+
                 print("Unable to send message.")
                 self.running = False
                 break
@@ -126,9 +169,11 @@ class ChatClient:
 
             try:
                 self.client_socket.shutdown(socket.SHUT_RDWR)
+
             except OSError:
                 pass
 
             self.client_socket.close()
+            self.client_socket = None
 
         print("\nBob's chat session ended.")

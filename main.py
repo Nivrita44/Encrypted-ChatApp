@@ -45,13 +45,14 @@ def main():
 
     identity_path = f"data/{args.role}"
 
-    setup_identity(identity_path, password)
+    identity_keys = setup_identity(identity_path, password)
 
     print("\nIdentity loaded successfully.")
 
     if args.role == "alice":
 
         chat_server = ChatServer(
+            identity_keys=identity_keys,
             host="127.0.0.1",
             port=args.port
         )
@@ -61,6 +62,7 @@ def main():
     else:
 
         chat_client = ChatClient(
+            identity_keys=identity_keys,
             host=args.host,
             port=args.port
         )

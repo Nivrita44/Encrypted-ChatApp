@@ -1,19 +1,21 @@
 
 import socket
 import threading
-
+from network.identity_protocol import perform_identity_exchange
 from network.protocol import send_message, receive_message
 
 
 class ChatServer:
 
-    def __init__(self, host="127.0.0.1", port=5000):
+    def __init__(self, identity_keys, host="127.0.0.1", port=5000):
 
+        self.identity_keys = identity_keys
         self.host = host
         self.port = port
         self.server_socket = None
         self.client_socket = None
         self.running = False
+        self.peer_identity = None
 
     def start(self):
 
@@ -45,6 +47,21 @@ class ChatServer:
         self.client_socket, address = self.server_socket.accept()
 
         print(f"\nBob connected from: {address}")
+        # Exchange and verify public identities
+        try:
+
+            self.peer_identity = perform_identity_exchange(
+               self.client_socket,
+               "alice",
+               self.identity_keys
+          )
+
+        except (ValueError, ConnectionError, OSError) as error:
+
+            print(f"\nIdentity verification failed: {error}")
+
+            self.stop()
+            return
 
         self.running = True
 
