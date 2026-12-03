@@ -3,7 +3,7 @@ import socket
 import threading
 from network.identity_protocol import perform_identity_exchange
 from network.protocol import send_message, receive_message
-
+from network.key_exchange_protocol import perform_key_exchange
 
 class ChatServer:
 
@@ -16,6 +16,7 @@ class ChatServer:
         self.client_socket = None
         self.running = False
         self.peer_identity = None
+        self.session = None
 
     def start(self):
 
@@ -63,8 +64,29 @@ class ChatServer:
             self.stop()
             return
 
+        # ==================================
+# PHASE 6: SECURE KEY ESTABLISHMENT
+# ==================================
+
+        try:
+
+            self.session = perform_key_exchange(
+               self.client_socket,
+               "alice",
+                self.identity_keys,
+                self.peer_identity
+          )
+
+        except (ValueError, ConnectionError, OSError) as error:
+
+           print(f"\nSecure key establishment failed: {error}")
+           self.stop()
+           return
+
+# Start chat only after key establishment
         self.running = True
 
+# Start receiving messages in a separate thread
         # Start receiving messages in a separate thread
         receiver = threading.Thread(
             target=self.receive_messages,

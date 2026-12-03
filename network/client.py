@@ -1,7 +1,7 @@
 
 import socket
 import threading
-
+from network.key_exchange_protocol import perform_key_exchange
 from network.identity_protocol import perform_identity_exchange
 from network.protocol import send_message, receive_message
 
@@ -16,6 +16,7 @@ class ChatClient:
         self.client_socket = None
         self.running = False
         self.peer_identity = None
+        self.session = None
 
     def start(self):
 
@@ -63,7 +64,19 @@ class ChatClient:
             self.running = True
 
             print("\nIdentity verification completed.")
-            print("Secure key establishment can now be initiated.")
+
+# ==================================
+# PHASE 6: SECURE KEY ESTABLISHMENT
+# ==================================
+
+            self.session = perform_key_exchange(
+                self.client_socket,
+                "bob",
+                self.identity_keys,
+                self.peer_identity
+            )
+
+# Chat starts only after successful key establishment
 
             # Start receiving messages
             receiver = threading.Thread(
