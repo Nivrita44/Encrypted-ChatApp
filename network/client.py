@@ -1,9 +1,18 @@
 
 import socket
 import threading
-from network.key_exchange_protocol import perform_key_exchange
+import base64
+
+from cryptography.exceptions import InvalidTag
+
 from network.identity_protocol import perform_identity_exchange
+from network.key_exchange_protocol import perform_key_exchange
 from network.protocol import send_message, receive_message
+
+from crypto.encryption import (
+    encrypt_message,
+    decrypt_message
+)
 
 
 class ChatClient:
@@ -51,23 +60,18 @@ class ChatClient:
                 self.identity_keys
             )
 
-            # Check verification result
             if not self.peer_identity["verified"]:
-                raise ValueError("Alice's identity is not verified.")
+                raise ValueError(
+                    "Alice's identity is not verified."
+                )
 
             print("\nAlice's identity verified successfully!")
 
             # ==================================
-            # START CHAT ONLY AFTER VERIFICATION
+            # PHASE 6: SECURE KEY ESTABLISHMENT
             # ==================================
 
-            self.running = True
-
-            print("\nIdentity verification completed.")
-
-# ==================================
-# PHASE 6: SECURE KEY ESTABLISHMENT
-# ==================================
+            print("\nStarting secure key establishment...")
 
             self.session = perform_key_exchange(
                 self.client_socket,
@@ -76,9 +80,13 @@ class ChatClient:
                 self.peer_identity
             )
 
-# Chat starts only after successful key establishment
+            # Start chat only after successful key exchange
+            self.running = True
 
-            # Start receiving messages
+            print("\nSecure session established.")
+            print("AES-256-GCM encrypted chat is ready.")
+
+            # Start receiving messages in a separate thread
             receiver = threading.Thread(
                 target=self.receive_messages,
                 daemon=True
@@ -95,9 +103,18 @@ class ChatClient:
                 "Connection refused. Is Alice's server running?"
             )
 
-        except (ValueError, ConnectionError, OSError) as error:
+        except (
+            ValueError,
+            ConnectionError,
+            OSError,
+            InvalidTag,
+            KeyError,
+            TypeError
+        ) as error:
 
-            print(f"\nConnection or identity verification failed: {error}")
+            print(
+                f"\nConnection or security error: {error}"
+            )
 
         finally:
 
@@ -109,11 +126,37 @@ class ChatClient:
 
             try:
 
-                message = receive_message(self.client_socket)
+                message = receive_message(
+                    self.client_socket
+                )
 
-                if message.get("type") == "chat":
+                # ==================================
+                # RECEIVE AES-GCM ENCRYPTED MESSAGE
+                # ==================================
 
-                    print(f"\nAlice: {message.get('text', '')}")
+                if message.get("type") == "encrypted_chat":
+
+                    # Decode Base64 nonce
+                    nonce = base64.b64decode(
+                        message["nonce"],
+                        validate=True
+                    )
+
+                    # Decode Base64 ciphertext
+                    ciphertext = base64.b64decode(
+                        message["ciphertext"],
+                        validate=True
+                    )
+
+                    # Decrypt and authenticate message
+                    plaintext = decrypt_message(
+                        nonce,
+                        ciphertext,
+                        self.session["aes_key"],
+                        self.session["session_id"]
+                    )
+
+                    print(f"\nAlice: {plaintext}")
 
                 elif message.get("type") == "close":
 
@@ -125,10 +168,19 @@ class ChatClient:
 
                     print("\nUnknown message received.")
 
-            except (ConnectionError, OSError, ValueError) as error:
+            except (
+                ConnectionError,
+                OSError,
+                ValueError,
+                InvalidTag,
+                KeyError,
+                TypeError
+            ) as error:
 
                 if self.running:
-                    print(f"\nConnection error: {error}")
+                    print(
+                        f"\nMessage authentication or connection failed: {error}"
+                    )
 
                 self.running = False
                 break
@@ -136,6 +188,7 @@ class ChatClient:
     def send_messages(self):
 
         print("\nYou can now chat with Alice.")
+        print("All messages are encrypted using AES-256-GCM.")
         print("Type /quit to disconnect.\n")
 
         while self.running:
@@ -150,27 +203,60 @@ class ChatClient:
                 if text.strip() == "":
                     continue
 
+                # ==================================
+                # DISCONNECT
+                # ==================================
+
                 if text.lower() == "/quit":
 
                     send_message(
                         self.client_socket,
-                        {"type": "close"}
+                        {
+                            "type": "close"
+                        }
                     )
 
                     self.running = False
                     break
 
+                # ==================================
+                # AES-256-GCM ENCRYPTION
+                # ==================================
+
+                nonce, ciphertext = encrypt_message(
+                    text,
+                    self.session["aes_key"],
+                    self.session["session_id"]
+                )
+
+                # ==================================
+                # SEND ENCRYPTED MESSAGE THROUGH TCP
+                # ==================================
+
                 send_message(
                     self.client_socket,
                     {
-                        "type": "chat",
-                        "text": text
+                        "type": "encrypted_chat",
+                        "nonce": base64.b64encode(
+                            nonce
+                        ).decode("ascii"),
+                        "ciphertext": base64.b64encode(
+                            ciphertext
+                        ).decode("ascii")
                     }
                 )
 
-            except (ConnectionError, OSError, ValueError):
+            except (
+                ConnectionError,
+                OSError,
+                ValueError,
+                InvalidTag
+            ) as error:
 
-                print("Unable to send message.")
+                print(
+                    f"Unable to send encrypted message: {error}"
+                )
+
                 self.running = False
                 break
 
@@ -181,12 +267,19 @@ class ChatClient:
         if self.client_socket:
 
             try:
-                self.client_socket.shutdown(socket.SHUT_RDWR)
+                self.client_socket.shutdown(
+                    socket.SHUT_RDWR
+                )
 
             except OSError:
                 pass
 
-            self.client_socket.close()
+            try:
+                self.client_socket.close()
+
+            except OSError:
+                pass
+
             self.client_socket = None
 
         print("\nBob's chat session ended.")
